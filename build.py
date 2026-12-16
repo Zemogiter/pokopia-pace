@@ -35,7 +35,8 @@ def main():
     flags = ["-target", "x86_64-windows-gnu", "-std=c11", "-O2", "-Wall", "-Wextra", "-Werror", "-I", INCLUDE]
     run(zig, "cc", *flags, "-shared", HERE / "mod.c", "-o", dll)
     run(zig, "cc", *flags, HERE / "test_host.c", "-o", OUT / "test_host.exe")
-    run(OUT / "test_host.exe", dll)
+    for mode in ("2.0.1", "3.0.0", "wrong-map", "unknown"):
+        run(OUT / "test_host.exe", dll, mode)
     meta = tomllib.loads((HERE / "mod.toml").read_text(encoding="utf8"))
     package = OUT / f"{meta['id']}-{meta['version']}.pkmod"
     with zipfile.ZipFile(package, "w", compression=zipfile.ZIP_DEFLATED) as z:

@@ -6,14 +6,24 @@ Pokopia Pace adds configurable movement, crafting, collection, wait times,
 food power-ups, and Magnet Rise options to Pokémon Pokopia.
 
 **Compatibility** · Windows x64, Pokémon Pokopia 2.0.1 (update 655360),
-Modtopia 0.7.x. Tested with Recompia 0.14.1. This is a gameplay mod and makes no
+Modtopia 0.7.x. The v1.6.4 release was tested with Recompia 0.14.1. This is a gameplay mod and makes no
 network requests. For Link Play, everyone needs the same mod version and
 settings.
+
+## Experimental 3.0.0 development build
+
+This branch is **not a full 3.0.0 port**. It enables only the two candidate
+movement hooks (sprint/run) on Recompia v0.25.5 and only if its hook plan accepts
+their exact instruction words. All other settings are retained but inactive on
+3.0.0, including crafting, collection, waits, food and Magnet Rise; 2.0.1 still
+uses the original implementation. Back up your save and test offline. If the
+loader refuses either hook, remove the development package; do not bypass the
+instruction check. See [porting status and test checklist](PORTING-3.0.md).
 
 ## Install or update
 
 1. Close the game.
-2. Put `builder_boost-1.6.4.pkmod` in your Recompia game's `mods` folder.
+2. Put `builder_boost-1.7.0-dev.1.pkmod` in your Recompia game's `mods` folder.
    When updating, replace the previous package. Older releases were called
    Builder Boost and used the same mod ID.
 3. Start the game from the Recompia launcher. Approve the mod code if prompted
@@ -64,7 +74,7 @@ On Windows x64 with Python 3.11 or newer and Zig, run this from the source folde
 python build.py --zig C:\path\to\zig.exe
 ```
 
-The script compiles the DLL, runs the test host against it and writes the package
+The script compiles the DLL, runs the test host in legacy, experimental and rejected-version scenarios against it and writes the package
 and SHA-256 to `build/`. When the source is in `mod_sources/builder_boost` inside
 a Recompia installation, the script uses the bundled Zig by default.
 

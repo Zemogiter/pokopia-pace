@@ -1,11 +1,11 @@
 id = "builder_boost"
 name = "Pokopia Pace · 生活加速"
-version = "1.6.4"
+version = "1.7.0-dev.1"
 authors = ["Pokopia Pace contributors"]
 description = "Movement, crafting, collection, gameplay waits, cooked-food power-ups and Magnet Rise settings."
 license = "MIT"
 loader = ">=0.7.0 <1.0.0"
-game = ["2.0.1"]
+game = ["2.0.1", "3.0.0"]
 affects = "gameplay"
 
 [[settings]]
@@ -171,4 +171,23 @@ kind = "take_over"
 name = "magnet_rise_action_pp"
 target = "main+0x2f99a0"
 word = 0x4b080348
+kind = "take_over"
+
+
+# Experimental 3.0.0 candidates. Recompia v0.25.5 mappings place
+# Player::MoveSpeed at main+0x75a948, but the interior offsets and live
+# register contracts are not independently verified. The compiler must
+# reject an instruction mismatch. Do not add legacy raw addresses here.
+[[hooks."3.0.0"]]
+name = "sprint_speed"
+target = "Player::MoveSpeed"
+offset = 0xa70
+word = 0x5280007a
+kind = "take_over"
+
+[[hooks."3.0.0"]]
+name = "run_speed"
+target = "Player::MoveSpeed"
+offset = 0x9dc
+word = 0x1e20400a
 kind = "take_over"

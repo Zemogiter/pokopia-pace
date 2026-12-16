@@ -1,6 +1,14 @@
-/* Native ABI tests: load the shipped DLL, emulate only Modtopia's host calls. */
+/* Native ABI tests: load the shared library, emulate only Modtopia's host calls. */
+#ifdef _WIN32
 #define WIN32_LEAN_AND_MEAN
 #include <windows.h>
+#else
+#include <dlfcn.h>
+typedef void *HMODULE;
+#define LoadLibraryA(path) dlopen(path, RTLD_NOW)
+#define GetProcAddress(handle, name) dlsym(handle, name)
+#define FreeLibrary(handle) dlclose(handle)
+#endif
 #include <modtopia/modtopia.h>
 #include <math.h>
 #include <stdio.h>
@@ -14,6 +22,7 @@ typedef struct { char name[64]; MtEventFn fn; void *user; } Event;
 static Hook hooks[32];
 static Event events[16];
 static unsigned nhooks, nevents, checks, writes;
+static int new_mapping;
 static MtConfigFn changed;
 static void *changed_user;
 static double sprint_setting = 1.5, run_setting = 1.5, craft_setting = 3, wait_setting = 0.5;
@@ -155,6 +164,7 @@ static uint64_t module_base(const char *name) {
 }
 static uint64_t resolve(MtMod *mod, const char *name) {
     CHECK(mod == mod_handle, "resolve mod identity");
+    if (!strcmp(name, "Player::MoveSpeed")) return module_base("main") + (new_mapping ? 0x75a948 : 0x6d8274);
     if (!strncmp(name, "main+", 5)) return module_base("main") + strtoull(name + 5, NULL, 0);
     return 0;
 }
@@ -731,23 +741,48 @@ static void test_magnet_rise(void) {
 }
 
 int main(int argc, char **argv) {
-    if (argc != 2) { fprintf(stderr, "Usage: test_host path/to/mod.dll\n"); return 2; }
+    if (argc < 2 || argc > 3) { fprintf(stderr, "Usage: test_host path/to/mod.dll [2.0.1|3.0.0|wrong-map|unknown]\n"); return 2; }
     HMODULE dll = LoadLibraryA(argv[1]);
     CHECK(dll != NULL, "DLL loads");
     const uint32_t *api = (const uint32_t *)(uintptr_t)GetProcAddress(dll, "modtopia_api_version");
-    CHECK(api != NULL && *api == MT_API_VERSION, "DLL SDK version matches host");
+    CHECK(api != NULL && *api == 7 && *api <= MT_API_VERSION,
+          "library retains Modtopia SDK 0.7 and is compatible with the host API");
     MtModInitFn init = (MtModInitFn)(uintptr_t)GetProcAddress(dll, "mod_init");
     CHECK(init != NULL, "DLL exports mod_init");
     MtHost host = {0};
     host.size = sizeof host; host.api_version = MT_API_VERSION;
-    host.host_name = "Native ABI test"; host.game_version = "2.0.1";
+    host.host_name = "Native ABI test";
+    const char *mode = argc == 3 ? argv[2] : "2.0.1";
+    const int wrong_map = !strcmp(mode, "wrong-map");
+    const int modern = !strcmp(mode, "3.0.0");
+    new_mapping = modern;
+    host.game_version = wrong_map ? "3.0.0" : mode;
     host.log = log_line; host.hook = hook; host.reg_get = reg_get; host.reg_set = reg_set;
     host.vreg_get = vreg_get; host.vreg_set = vreg_set; host.mem_read = mem_read; host.mem_write = mem_write;
     host.module_base = module_base; host.resolve = resolve; host.call_guest = call_guest;
     host.config_number = config_number; host.on_config_changed = config_changed;
     host.config_bool = config_bool;
     host.subscribe = subscribe; host.frame = frame;
-    CHECK(init(&host, mod_handle) == MT_OK, "DLL initializes with official ABI");
+    if (wrong_map || (strcmp(mode, "2.0.1") && !modern)) {
+        CHECK(init(&host, mod_handle) == MT_ERR_VERSION, "unsupported or incorrect mapping rejected");
+        CHECK(nhooks == 0 && nevents == 0 && !changed && writes == 0 && guest_calls == 0,
+              "rejected version registers no hooks, events or config and never writes game memory");
+        printf("PASS: %u checks (%s)\n", checks, mode);
+        FreeLibrary(dll);
+        return 0;
+    }
+    CHECK(init(&host, mod_handle) == MT_OK, "library initializes with official ABI");
+    if (modern) {
+        CHECK(nhooks == 2 && nevents == 0 && changed != NULL,
+              "3.0.0 registers movement only, no legacy data/event callbacks");
+        CHECK(writes == 0 && guest_calls == 0, "modern initialization avoids guest writes and calls");
+        test_sprint();
+        test_run_speed();
+        CHECK(nhooks == 2 && nevents == 0 && guest_calls == 0, "legacy paths remain inactive");
+        printf("PASS: %u checks (3.0.0 mock, not in-game verification)\n", checks);
+        FreeLibrary(dll);
+        return 0;
+    }
     CHECK(nhooks == 15, "movement, waits, collection, food and Magnet Rise hooks registered");
     test_sprint();
     test_run_speed();

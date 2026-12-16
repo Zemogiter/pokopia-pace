@@ -398,9 +398,21 @@ static int pokemon_spawn_wait(MtHookCtx *ctx, void *user) {
 }
 
 MT_EXPORT int mod_init(const MtHost *h, MtMod *mod) {
+    /* Do not execute 2.0.1 callbacks against an unknown memory layout. */
+    if (!h || !h->game_version) return MT_ERR_VERSION;
+    const int legacy = strcmp(h->game_version, "2.0.1") == 0;
+    const int experimental = strcmp(h->game_version, "3.0.0") == 0;
+    if (!legacy && !experimental) return MT_ERR_VERSION;
     host = h;
     self = mod;
     game_base = host->module_base("main");
+    if (!game_base) return MT_ERR;
+    /* Verify the host selected the 3.0.0 mappings, not the legacy map.
+       The recompilation hook plan must additionally match both exact words. */
+    if (experimental && host->resolve(mod, "Player::MoveSpeed") != game_base + 0x75a948) {
+        host->log(mod, MT_LOG_ERROR, "3.0.0 MoveSpeed mapping missing or incorrect");
+        return MT_ERR_VERSION;
+    }
     settings_changed(mod, NULL, NULL);
     if (host->on_config_changed(mod, settings_changed, NULL) != MT_OK)
         return MT_ERR;
@@ -408,6 +420,14 @@ MT_EXPORT int mod_init(const MtHost *h, MtMod *mod) {
         return MT_ERR;
     if (host->hook(mod, "run_speed", run_speed, NULL) != MT_OK)
         return MT_ERR;
+    if (experimental) {
+        /* Only these two named movement candidates are enabled for 3.0.0.
+           Register contracts still need real-game confirmation. In particular,
+           never attach legacy save/table callbacks or raw-address hooks. */
+        host->log(mod, MT_LOG_WARN,
+                  "3.0.0 EXPERIMENTAL: movement only; all other Pace features disabled");
+        return MT_OK;
+    }
     if (host->hook(mod, "construction_wait", construction_wait, NULL) != MT_OK)
         return MT_ERR;
     if (host->hook(mod, "collection_drops", collection_drops, NULL) != MT_OK ||
