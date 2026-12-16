@@ -21,6 +21,34 @@ static _Atomic unsigned config_revision = 1;
 static _Atomic int save_loaded = 0;
 static unsigned applied_revision;
 
+typedef struct GameLayout {
+    uint32_t save_root;
+    uint32_t skill_history;
+    uint32_t table_manager;
+    uint32_t table_count;
+    uint32_t recipe_slot;
+    uint32_t crop_preview_caller;
+    uint32_t harvest_payload;
+    int ripe_item_register;
+    uint32_t ripe_count_frame_offset;
+    size_t processing_count;
+} GameLayout;
+
+static const GameLayout layout_2_0_1 = {
+    .save_root = 0x3561930, .skill_history = 0x6d82f0,
+    .table_manager = 0x35618f0, .table_count = 0x2b70, .recipe_slot = 0x66,
+    .crop_preview_caller = 0x7a4cbc, .harvest_payload = 0x48, .ripe_item_register = 11,
+    .processing_count = BUILDER_BOOST_PROCESSING_WAIT_COUNT_2_0_1,
+};
+static const GameLayout layout_3_0_0 = {
+    .save_root = 0x36e3e78, .skill_history = 0x6f5f48,
+    .table_manager = 0x36e3e38, .table_count = 0x2e50, .recipe_slot = 0x73,
+    .crop_preview_caller = 0x832154, .harvest_payload = 0x58, .ripe_item_register = 8,
+    .ripe_count_frame_offset = 0x6c,
+    .processing_count = BUILDER_BOOST_PROCESSING_WAIT_COUNT,
+};
+static const GameLayout *layout;
+
 static void settings_changed(MtMod *mod, const char *key, void *user) {
     (void)mod;
     (void)key;
@@ -59,12 +87,12 @@ static uint64_t read_pointer(uint64_t address) {
 enum { MAGNET_RISE = 13 };
 
 static int read_magnet_rise_flags(uint64_t save, uint8_t *flags) {
-    return save && host->mem_read(save + 0x6d82f0 + MAGNET_RISE * 8, flags, sizeof *flags) == MT_OK;
+    return save && host->mem_read(save + layout->skill_history + MAGNET_RISE * 8, flags, sizeof *flags) == MT_OK;
 }
 
 static int magnet_rise_locked(void) {
     if (atomic_load_explicit(&magnet_rise_enabled, memory_order_relaxed)) return 0;
-    uint64_t save = read_pointer(game_base + 0x3561930);
+    uint64_t save = read_pointer(game_base + layout->save_root);
     uint8_t flags;
     return read_magnet_rise_flags(save, &flags) && !(flags & 1);
 }
@@ -89,7 +117,7 @@ static int magnet_rise_wheel(MtHookCtx *ctx, void *user) {
 static int magnet_rise_wheel_slots(MtHookCtx *ctx, void *user) {
     (void)user;
     if (!atomic_load_explicit(&magnet_rise_enabled, memory_order_relaxed)) return MT_CONTINUE;
-    uint64_t save = read_pointer(game_base + 0x3561930);
+    uint64_t save = read_pointer(game_base + layout->save_root);
     uint8_t flags;
     if (!read_magnet_rise_flags(save, &flags) || (flags & 1)) return MT_CONTINUE;
 
@@ -176,7 +204,7 @@ static int collection_drops(MtHookCtx *ctx, void *user) {
     /* The crop preparation caller caches its roll. Scale at harvest instead.
        Drops::Roll saved the caller's return address in its frame prologue. */
     uint64_t caller = read_pointer(host->reg_get(ctx, MT_REG_SP) + 8);
-    if (!caller || caller == game_base + 0x7a4cbc) return MT_CONTINUE;
+    if (!caller || caller == game_base + layout->crop_preview_caller) return MT_CONTINUE;
     uint32_t count = 0;
     uint64_t stacks = host->reg_get(ctx, 20);
     if (!stacks || host->mem_read(host->reg_get(ctx, 19), &count, sizeof count) != MT_OK ||
@@ -192,7 +220,8 @@ static int collection_harvest(MtHookCtx *ctx, void *user) {
     if (factor != 1) {
         /* The fresh harvest reward is finalized before the inventory check. */
         uint64_t sp = host->reg_get(ctx, MT_REG_SP);
-        boost_collection_stack(sp + 0x48, sp + 0x4c, factor);
+        uint64_t item = sp + layout->harvest_payload;
+        boost_collection_stack(item, item + sizeof(uint32_t), factor);
     }
     return MT_CONTINUE;
 }
@@ -200,10 +229,17 @@ static int collection_harvest(MtHookCtx *ctx, void *user) {
 static int collection_ripe_produce(MtHookCtx *ctx, void *user) {
     (void)user;
     unsigned factor = atomic_load_explicit(&collection_factor, memory_order_relaxed);
-    /* The plant-coordinate lookup provides the produce item in w11. This
-       branch creates a new stack of one without calling Drops::Roll. */
-    if (factor != 1 && collection_item((uint32_t)host->reg_get(ctx, 11)))
+    /* The direct harvest creates one stack without calling Drops::Roll. */
+    if (factor == 1 || !collection_item((uint32_t)host->reg_get(ctx, layout->ripe_item_register) & 0x1fff))
+        return MT_CONTINUE;
+    if (layout->ripe_count_frame_offset) {
+        /* On 3.0.0 both direct-harvest branches have stored the count at this point. */
+        uint8_t count = (uint8_t)factor;
+        uint64_t address = host->reg_get(ctx, 29) - layout->ripe_count_frame_offset;
+        host->mem_write(address, &count, sizeof count);
+    } else {
         host->reg_set(ctx, 10, factor);
+    }
     return MT_CONTINUE;
 }
 
@@ -243,11 +279,10 @@ static uint64_t guest_lookup(uint64_t function, uint64_t object, uint64_t key) {
 }
 
 static uint64_t table_rows(unsigned slot) {
-    uint64_t base = host->module_base("main");
-    if (!base) return 0;
-    uint64_t manager = read_pointer(base + 0x35618f0);
+    if (!game_base) return 0;
+    uint64_t manager = read_pointer(game_base + layout->table_manager);
     uint32_t count = 0;
-    if (!manager || host->mem_read(manager + 0x2b70, &count, sizeof count) != MT_OK ||
+    if (!manager || host->mem_read(manager + layout->table_count, &count, sizeof count) != MT_OK ||
         count <= slot) return 0;
     uint64_t table = read_pointer(manager + 0x10 + slot * 8);
     uint64_t vtable = read_pointer(table);
@@ -266,7 +301,7 @@ static uint64_t table_record(uint64_t rows, unsigned id) {
    crafting and actual awards all use the same count. Ingredients are separate
    fields and are never written. Baselines prevent multiplying twice. */
 static int apply_crafting(unsigned factor) {
-    uint64_t rows = table_rows(0x66);
+    uint64_t rows = table_rows(layout->recipe_slot);
     if (!rows) return 0;
     for (size_t i = 0; i < BUILDER_BOOST_ELIGIBLE_RECIPE_COUNT; ++i) {
         const BuilderBoostRecipe *entry = &kBuilderBoostEligibleRecipes[i];
@@ -285,9 +320,9 @@ static int apply_crafting(unsigned factor) {
 }
 
 static int apply_processing_waits(float factor) {
-    uint64_t rows = table_rows(0x66);
+    uint64_t rows = table_rows(layout->recipe_slot);
     if (!rows) return 0;
-    for (size_t i = 0; i < BUILDER_BOOST_PROCESSING_WAIT_COUNT; ++i) {
+    for (size_t i = 0; i < layout->processing_count; ++i) {
         const BuilderBoostProcessingWait *entry = &kBuilderBoostProcessingWaits[i];
         uint64_t record = table_record(rows, entry->recipe_id);
         uint16_t item = 0;
@@ -400,6 +435,13 @@ static int pokemon_spawn_wait(MtHookCtx *ctx, void *user) {
 MT_EXPORT int mod_init(const MtHost *h, MtMod *mod) {
     host = h;
     self = mod;
+    if (!host->game_version) return MT_ERR;
+    if (!strcmp(host->game_version, "3.0.0"))
+        layout = &layout_3_0_0;
+    else if (!strcmp(host->game_version, "2.0.1"))
+        layout = &layout_2_0_1;
+    else
+        return MT_ERR;
     game_base = host->module_base("main");
     settings_changed(mod, NULL, NULL);
     if (host->on_config_changed(mod, settings_changed, NULL) != MT_OK)

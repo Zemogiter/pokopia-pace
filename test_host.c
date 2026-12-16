@@ -27,6 +27,7 @@ static unsigned char guest_memory[0x700000];
 static uint64_t manager_pointer;
 static uint64_t save_pointer;
 static unsigned guest_calls;
+static int game_3;
 static uint64_t const manager_address = UINT64_C(0x10003000);
 static uint64_t const table_function = UINT64_C(0x7100f00100);
 static uint64_t const row_function = UINT64_C(0x7100f00200);
@@ -85,10 +86,10 @@ static uint64_t record_address(unsigned id) { return fixture_record(&tables[0], 
     fprintf(stderr, "FAIL: %s (line %d)\n", label, __LINE__); exit(1); } } while (0)
 
 static int mem_read(uint64_t addr, void *out, size_t n) {
-    if (addr == UINT64_C(0x71035618f0) && n == sizeof manager_pointer) {
+    if (addr == (game_3 ? UINT64_C(0x71036e3e38) : UINT64_C(0x71035618f0)) && n == sizeof manager_pointer) {
         memcpy(out, &manager_pointer, n); return MT_OK;
     }
-    if (addr == UINT64_C(0x7103561930) && n == sizeof save_pointer) {
+    if (addr == (game_3 ? UINT64_C(0x71036e3e78) : UINT64_C(0x7103561930)) && n == sizeof save_pointer) {
         memcpy(out, &save_pointer, n); return MT_OK;
     }
     if (addr < memory_base || addr - memory_base > sizeof guest_memory ||
@@ -295,15 +296,17 @@ static TableFixture *add_table(unsigned slot, unsigned count, unsigned wrappers_
 }
 
 static void recipe_fixture(void) {
-    uint32_t count = 103;
+    unsigned slot = game_3 ? 0x73 : 0x66;
+    uint32_t count = slot + 1;
     manager_pointer = manager_address;
-    put(manager_address + 0x2b70, &count, sizeof count);
-    add_table(0x66, 1500, 0x10000, 0x20000, 64);
+    put(manager_address + (game_3 ? 0x2e50 : 0x2b70), &count, sizeof count);
+    add_table(slot, 1500, 0x10000, 0x20000, 64);
     for (unsigned id = 0; id < 1500; ++id) {
         uint16_t item = (uint16_t)(2000 + id);
         /* Native processing recipes 1176..1213 take 120 seconds, except
            recipe 1212 takes 60. Other recipes are instant (duration zero). */
-        uint16_t seconds = id >= 1176 && id <= 1213 ? (id == 1212 ? 60 : 120) : 0;
+        uint16_t seconds = id >= 1176 && id <= (game_3 ? 1215 : 1213)
+                           ? (id == 1212 || id == 1215 ? 60 : 120) : 0;
         memset(original_records[id], 0x5A, sizeof original_records[id]);
         memcpy(original_records[id], &seconds, sizeof seconds);
         memcpy(original_records[id] + 0x12, &item, sizeof item);
@@ -319,6 +322,11 @@ static void recipe_fixture(void) {
     };
     for (unsigned i = 0; i < 38; ++i)
         memcpy(original_records[1176 + i] + 0x12, &processing_results[i], sizeof processing_results[i]);
+    if (game_3) {
+        const uint16_t new_results[] = {4758, 4797};
+        for (size_t i = 0; i < sizeof new_results / sizeof new_results[0]; ++i)
+            memcpy(original_records[1214 + i] + 0x12, &new_results[i], sizeof new_results[i]);
+    }
     for (size_t i = 0; i < BUILDER_BOOST_ELIGIBLE_RECIPE_COUNT; ++i) {
         const BuilderBoostRecipe *r = &kBuilderBoostEligibleRecipes[i];
         CHECK(r->recipe_id < 1500, "eligible recipe in installed table");
@@ -416,8 +424,8 @@ static void verify_tables(unsigned multiplier, double wait) {
         CHECK(mem_read(record_address(id), row, sizeof row) == MT_OK, "recipe readable");
         memcpy(expected, original_records[id], sizeof expected);
         if (eligible_recipe[id]) expected[0x21] = (uint8_t)(expected[0x21] * multiplier);
-        if (id >= 1176 && id <= 1213) {
-            uint16_t seconds = (uint16_t)((id == 1212 ? 60 : 120) * wait + 0.5);
+        if (id >= 1176 && id <= (game_3 ? 1215 : 1213)) {
+            uint16_t seconds = (uint16_t)((id == 1212 || id == 1215 ? 60 : 120) * wait + 0.5);
             memcpy(expected, &seconds, sizeof seconds);
         }
         CHECK(!memcmp(row, expected, sizeof row), "only selected output quantities and processing durations change; all ingredients/other bytes preserved");
@@ -558,34 +566,44 @@ static void test_collection(void) {
         CHECK(mem_read(ctx.x[20] + 16 * i + 12, &qty, 1) == MT_OK && qty == expected[i],
               "ore and produce scale while rare fragments and seeds retain their yields");
     }
-    caller = module_base("main") + 0x7a4cbc;
+    caller = module_base("main") + (game_3 ? 0x832154 : 0x7a4cbc);
     put(ctx.x[MT_REG_SP] + 8, &caller, sizeof caller);
     unsigned prior = writes;
     drop->fn(&ctx, drop->user);
     CHECK(writes == prior, "crop preparation leaves cached rolls unscaled");
     uint32_t tomato = 8;
     uint8_t qty = 1;
-    put(ctx.x[MT_REG_SP] + 0x48, &tomato, sizeof tomato);
-    put(ctx.x[MT_REG_SP] + 0x4c, &qty, 1);
+    uint64_t harvest_item = ctx.x[MT_REG_SP] + (game_3 ? 0x58 : 0x48);
+    int ripe_item_register = game_3 ? 8 : 11;
+    put(harvest_item, &tomato, sizeof tomato);
+    put(harvest_item + sizeof tomato, &qty, 1);
     CHECK(harvest->fn(&ctx, harvest->user) == MT_CONTINUE, "harvest resumes");
-    CHECK(mem_read(ctx.x[MT_REG_SP] + 0x4c, &qty, 1) == MT_OK && qty == 3,
+    CHECK(mem_read(harvest_item + sizeof tomato, &qty, 1) == MT_OK && qty == 3,
           "pulling reward scales exactly once");
-    ctx.x[11] = 8;
-    ctx.x[10] = 1;
-    CHECK(ripe_produce->fn(&ctx, ripe_produce->user) == MT_CONTINUE &&
-          ctx.x[10] == 3 && ctx.x[11] == 8, "direct tomato harvest stores three instead of one");
-    ctx.x[11] = 55;
-    ctx.x[10] = 1;
-    ripe_produce->fn(&ctx, ripe_produce->user);
-    CHECK(ctx.x[10] == 1, "direct harvest leaves excluded tomato seeds at one");
+    ctx.x[29] = ctx.x[MT_REG_SP] + 0x200;
+    uint64_t ripe_count = ctx.x[29] - 0x6c;
+    const uint8_t one = 1;
+    const unsigned direct_items[] = {8, 55};
+    for (unsigned i = 0; i < sizeof direct_items / sizeof direct_items[0]; ++i) {
+        ctx.x[ripe_item_register] = direct_items[i];
+        ctx.x[10] = 1;
+        put(ripe_count, &one, sizeof one);
+        CHECK(ripe_produce->fn(&ctx, ripe_produce->user) == MT_CONTINUE &&
+              ctx.x[ripe_item_register] == direct_items[i], "direct harvest resumes with its original item");
+        CHECK(mem_read(ripe_count, &qty, sizeof qty) == MT_OK, "direct harvest count is readable");
+        CHECK((game_3 ? qty : ctx.x[10]) == (i == 0 ? 3 : 1),
+              "direct harvest scales tomato and preserves tomato seeds");
+        CHECK((game_3 ? ctx.x[10] : qty) == 1, "direct harvest only updates this version's count");
+    }
     collection_setting = 1;
     changed(mod_handle, "collection", changed_user);
     prior = writes;
     harvest->fn(&ctx, harvest->user);
     CHECK(writes == prior, "1x leaves native collection alone");
-    ctx.x[11] = 8;
+    ctx.x[ripe_item_register] = 8;
     ripe_produce->fn(&ctx, ripe_produce->user);
-    CHECK(ctx.x[10] == 1, "1x restores native direct tomato harvest");
+    CHECK(mem_read(ripe_count, &qty, sizeof qty) == MT_OK && qty == 1 && ctx.x[10] == 1,
+          "1x restores native direct tomato harvest");
     collection_setting = 3;
     changed(mod_handle, "collection", changed_user);
 }
@@ -646,7 +664,7 @@ static void test_magnet_rise(void) {
     Hook *action = find_hook("magnet_rise_action_pp");
     MtHookCtx ctx = {0};
     save_pointer = memory_base;
-    uint64_t learned_address = save_pointer + 0x6d8358;
+    uint64_t learned_address = save_pointer + (game_3 ? 0x6f5fb0 : 0x6d8358);
     uint8_t locked = 0x80;
     put(learned_address, &locked, sizeof locked);
     const uint64_t wheel_address = memory_base + 0x100;
@@ -731,7 +749,8 @@ static void test_magnet_rise(void) {
 }
 
 int main(int argc, char **argv) {
-    if (argc != 2) { fprintf(stderr, "Usage: test_host path/to/mod.dll\n"); return 2; }
+    if (argc != 3) { fprintf(stderr, "Usage: test_host path/to/mod.dll game-version\n"); return 2; }
+    game_3 = !strcmp(argv[2], "3.0.0");
     HMODULE dll = LoadLibraryA(argv[1]);
     CHECK(dll != NULL, "DLL loads");
     const uint32_t *api = (const uint32_t *)(uintptr_t)GetProcAddress(dll, "modtopia_api_version");
@@ -740,7 +759,7 @@ int main(int argc, char **argv) {
     CHECK(init != NULL, "DLL exports mod_init");
     MtHost host = {0};
     host.size = sizeof host; host.api_version = MT_API_VERSION;
-    host.host_name = "Native ABI test"; host.game_version = "2.0.1";
+    host.host_name = "Native ABI test"; host.game_version = argv[2];
     host.log = log_line; host.hook = hook; host.reg_get = reg_get; host.reg_set = reg_set;
     host.vreg_get = vreg_get; host.vreg_set = vreg_set; host.mem_read = mem_read; host.mem_write = mem_write;
     host.module_base = module_base; host.resolve = resolve; host.call_guest = call_guest;

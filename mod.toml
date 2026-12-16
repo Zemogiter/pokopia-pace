@@ -1,11 +1,11 @@
 id = "builder_boost"
 name = "Pokopia Pace · 生活加速"
-version = "1.6.4"
+version = "1.7.0"
 authors = ["Pokopia Pace contributors"]
 description = "Movement, crafting, collection, gameplay waits, cooked-food power-ups and Magnet Rise settings."
 license = "MIT"
 loader = ">=0.7.0 <1.0.0"
-game = ["2.0.1"]
+game = ["2.0.1", "3.0.0"]
 affects = "gameplay"
 
 [[settings]]
@@ -170,5 +170,95 @@ kind = "take_over"
 [[hooks."2.0.1"]]
 name = "magnet_rise_action_pp"
 target = "main+0x2f99a0"
+word = 0x4b080348
+kind = "take_over"
+
+[[hooks."3.0.0"]]
+name = "sprint_speed"
+target = "main+0x75b2b8"
+word = 0x5280007a
+kind = "take_over"
+
+[[hooks."3.0.0"]]
+name = "run_speed"
+target = "main+0x75b3c0"
+word = 0x1e20400a
+kind = "take_over"
+
+[[hooks."3.0.0"]]
+name = "construction_wait"
+target = "main+0x81565c"
+word = 0xa9444ff4
+kind = "take_over"
+
+[[hooks."3.0.0"]]
+name = "pokemon_spawn_check"
+target = "main+0x1ce0d4"
+word = 0x1e212000
+kind = "take_over"
+
+[[hooks."3.0.0"]]
+name = "pokemon_spawn_wait"
+target = "main+0x1cfcd4"
+word = 0x94126e3d
+kind = "take_over"
+
+[[hooks."3.0.0"]]
+name = "collection_drops"
+target = "main+0x823fa4"
+word = 0xb9400268
+kind = "take_over"
+
+[[hooks."3.0.0"]]
+name = "collection_harvest"
+target = "main+0x832bc8"
+word = 0x9409d929
+kind = "take_over"
+
+[[hooks."3.0.0"]]
+name = "collection_ripe_produce"
+target = "main+0x238b34"
+word = 0x51000508
+kind = "take_over"
+
+[[hooks."3.0.0"]]
+name = "food_buff"
+target = "main+0x5efb74"
+word = 0xb8296900
+kind = "take_over"
+
+[[hooks."3.0.0"]]
+name = "magnet_rise_list"
+target = "main+0x10c75e4"
+word = 0x37000328
+kind = "take_over"
+
+[[hooks."3.0.0"]]
+name = "magnet_rise_wheel"
+target = "main+0x4294d0"
+word = 0xa9434ff4
+kind = "take_over"
+
+[[hooks."3.0.0"]]
+name = "magnet_rise_wheel_slots"
+target = "main+0x10ce0f8"
+word = 0x39001ea0
+kind = "take_over"
+
+[[hooks."3.0.0"]]
+name = "magnet_rise_select"
+target = "main+0x3277c0"
+word = 0xd503237f
+kind = "replace"
+
+[[hooks."3.0.0"]]
+name = "magnet_rise_drain"
+target = "main+0x323980"
+word = 0x1e283821
+kind = "take_over"
+
+[[hooks."3.0.0"]]
+name = "magnet_rise_action_pp"
+target = "main+0x328ba0"
 word = 0x4b080348
 kind = "take_over"

@@ -5,15 +5,15 @@
 Pokopia Pace adds configurable movement, crafting, collection, wait times,
 food power-ups, and Magnet Rise options to Pokémon Pokopia.
 
-**Compatibility** · Windows x64, Pokémon Pokopia 2.0.1 (update 655360),
-Modtopia 0.7.x. Tested with Recompia 0.14.1. This is a gameplay mod and makes no
+**Compatibility** · Windows x64, Pokémon Pokopia 3.0.0 or 2.0.1 (update 655360),
+Modtopia 0.7 or newer. Supported Recompia setups include 0.25.5 for 3.0.0 and 0.14.1 for 2.0.1. This is a gameplay mod and makes no
 network requests. For Link Play, everyone needs the same mod version and
 settings.
 
 ## Install or update
 
 1. Close the game.
-2. Put `builder_boost-1.6.4.pkmod` in your Recompia game's `mods` folder.
+2. Put `builder_boost-1.7.0.pkmod` in your Recompia game's `mods` folder.
    When updating, replace the previous package. Older releases were called
    Builder Boost and used the same mod ID.
 3. Start the game from the Recompia launcher. Approve the mod code if prompted

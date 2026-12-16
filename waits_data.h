@@ -43,6 +43,9 @@ static const BuilderBoostProcessingWait kBuilderBoostProcessingWaits[] = {
     {1211, 121, 120}, /* rare Pokémetal */
     {1212, 435, 60}, /* shiny pearl */
     {1213, 521, 120}, /* watermelon slice */
+    {1214, 4758, 120}, /* added in 3.0.0 */
+    {1215, 4797, 60},  /* added in 3.0.0 */
 };
+#define BUILDER_BOOST_PROCESSING_WAIT_COUNT_2_0_1 38
 #define BUILDER_BOOST_PROCESSING_WAIT_COUNT (sizeof(kBuilderBoostProcessingWaits) / sizeof(kBuilderBoostProcessingWaits[0]))
 #endif
